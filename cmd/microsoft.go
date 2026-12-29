@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"errors"
+	"path/filepath"
 	"time"
 
 	"github.com/inconshreveable/log15"
@@ -25,6 +26,20 @@ var microsoftCmd = &cobra.Command{
 
 func init() {
 	fetchCmd.AddCommand(microsoftCmd)
+
+	microsoftCmd.Flags().String("bundles-path", "", "file to keep the KBs that .NET Framework updates are made of (default: microsoft_bundles.json, next to the sqlite3 DB or in the current directory)")
+	_ = viper.BindPFlag("bundles-path", microsoftCmd.Flags().Lookup("bundles-path"))
+}
+
+func microsoftBundlesPath() string {
+	if path := viper.GetString("bundles-path"); path != "" {
+		return path
+	}
+	dir := ""
+	if viper.GetString("dbtype") == "sqlite3" {
+		dir = filepath.Dir(viper.GetString("dbpath"))
+	}
+	return filepath.Join(dir, "microsoft_bundles.json")
 }
 
 func fetchMicrosoft(_ *cobra.Command, _ []string) (err error) {
@@ -58,6 +73,12 @@ func fetchMicrosoft(_ *cobra.Command, _ []string) (err error) {
 	if err != nil {
 		return err
 	}
+
+	bundles, err := fetcher.RetrieveMicrosoftBundles(microsoftBundlesPath(), vulns, supercedences)
+	if err != nil {
+		return err
+	}
+	fetcher.AddMicrosoftBundles(vulns, bundles)
 	cves, relations := models.ConvertMicrosoft(vulns, supercedences)
 
 	log15.Info("Insert Microsoft CVEs into DB", "db", driver.Name())
